@@ -1,0 +1,1604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TencentDB Agent Memory - Architecture Analysis Report</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-typescript.min.js"></script>
+  <style>
+    :root {
+      --bg-primary: #0d1117;
+      --bg-secondary: #161b22;
+      --bg-tertiary: #21262d;
+      --border-color: #30363d;
+      --text-primary: #e6edf3;
+      --text-secondary: #8b949e;
+      --accent-blue: #58a6ff;
+      --accent-green: #3fb950;
+      --accent-orange: #d29922;
+      --accent-purple: #a371f7;
+      --accent-red: #f85149;
+      --accent-cyan: #39c5cf;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      line-height: 1.6;
+      font-size: 14px;
+    }
+
+    code, pre {
+      font-family: 'SF Mono', 'Fira Code', 'Fira Mono', 'Roboto Mono', monospace;
+    }
+
+    /* Navigation */
+    .nav {
+      position: sticky;
+      top: 0;
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border-color);
+      padding: 12px 24px;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      overflow-x: auto;
+    }
+
+    .nav-logo {
+      font-weight: 600;
+      font-size: 16px;
+      color: var(--accent-blue);
+      white-space: nowrap;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 16px;
+      flex-wrap: nowrap;
+    }
+
+    .nav-links a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      font-size: 13px;
+      white-space: nowrap;
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: all 0.2s;
+    }
+
+    .nav-links a:hover {
+      color: var(--text-primary);
+      background: var(--bg-tertiary);
+    }
+
+    /* Main Content */
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 32px 24px;
+    }
+
+    /* Header Section */
+    .header {
+      margin-bottom: 48px;
+    }
+
+    .header h1 {
+      font-size: 32px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .header .repo-link {
+      color: var(--accent-blue);
+      text-decoration: none;
+      font-size: 14px;
+    }
+
+    .header .repo-link:hover {
+      text-decoration: underline;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 24px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+    }
+
+    .badge-blue { background: rgba(88, 166, 255, 0.15); border-color: var(--accent-blue); color: var(--accent-blue); }
+    .badge-green { background: rgba(63, 185, 80, 0.15); border-color: var(--accent-green); color: var(--accent-green); }
+    .badge-orange { background: rgba(210, 153, 34, 0.15); border-color: var(--accent-orange); color: var(--accent-orange); }
+    .badge-purple { background: rgba(163, 113, 247, 0.15); border-color: var(--accent-purple); color: var(--accent-purple); }
+    .badge-cyan { background: rgba(57, 197, 207, 0.15); border-color: var(--accent-cyan); color: var(--accent-cyan); }
+
+    /* Section Styles */
+    .section {
+      margin-bottom: 48px;
+    }
+
+    .section-title {
+      font-size: 20px;
+      font-weight: 600;
+      margin-bottom: 20px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-title .icon {
+      width: 24px;
+      height: 24px;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+
+    .card-header {
+      font-weight: 600;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Collapsible */
+    .collapsible {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      overflow: hidden;
+    }
+
+    .collapsible-header {
+      padding: 16px 20px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: background 0.2s;
+    }
+
+    .collapsible-header:hover {
+      background: var(--bg-tertiary);
+    }
+
+    .collapsible-title {
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .collapsible-icon {
+      transition: transform 0.3s;
+      color: var(--text-secondary);
+    }
+
+    .collapsible.open .collapsible-icon {
+      transform: rotate(180deg);
+    }
+
+    .collapsible-content {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.3s ease-out;
+    }
+
+    .collapsible.open .collapsible-content {
+      max-height: 5000px;
+    }
+
+    .collapsible-body {
+      padding: 0 20px 20px;
+    }
+
+    /* Directory Tree */
+    .tree {
+      font-family: 'SF Mono', monospace;
+      font-size: 13px;
+      line-height: 1.8;
+    }
+
+    .tree-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tree-folder { color: var(--accent-blue); }
+    .tree-file { color: var(--text-secondary); }
+    .tree-ts { color: var(--accent-cyan); }
+    .tree-json { color: var(--accent-orange); }
+    .tree-md { color: var(--text-secondary); }
+    .tree-py { color: var(--accent-green); }
+
+    /* Dependency Table */
+    .dep-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 12px;
+    }
+
+    .dep-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: var(--bg-tertiary);
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+    }
+
+    .dep-name {
+      font-weight: 500;
+      color: var(--accent-blue);
+    }
+
+    .dep-version {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    /* Mermaid Diagrams */
+    .mermaid-container {
+      background: var(--bg-tertiary);
+      border-radius: 8px;
+      padding: 20px;
+      margin: 16px 0;
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+
+    /* Code Snippets */
+    .code-block {
+      position: relative;
+      margin: 12px 0;
+    }
+
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      background: var(--bg-tertiary);
+      border-radius: 6px 6px 0 0;
+      border: 1px solid var(--border-color);
+      border-bottom: none;
+    }
+
+    .code-file {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .code-lines {
+      font-size: 11px;
+      color: var(--accent-purple);
+    }
+
+    .copy-btn {
+      padding: 4px 10px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-size: 11px;
+      transition: all 0.2s;
+    }
+
+    .copy-btn:hover {
+      background: var(--accent-blue);
+      color: var(--bg-primary);
+      border-color: var(--accent-blue);
+    }
+
+    .code-block pre {
+      margin: 0;
+      border-radius: 0 0 6px 6px;
+    }
+
+    .code-block code {
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .code-note {
+      margin-top: 12px;
+      padding: 12px 16px;
+      background: rgba(88, 166, 255, 0.1);
+      border-left: 3px solid var(--accent-blue);
+      border-radius: 0 6px 6px 0;
+      font-size: 13px;
+    }
+
+    /* Scorecard */
+    .scorecard {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+    }
+
+    .score-item {
+      background: var(--bg-tertiary);
+      border-radius: 8px;
+      padding: 16px;
+      border: 1px solid var(--border-color);
+    }
+
+    .score-label {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    .score-bar {
+      height: 8px;
+      background: var(--bg-secondary);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+
+    .score-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.5s ease-out;
+    }
+
+    .score-5 { background: var(--accent-green); }
+    .score-4 { background: var(--accent-cyan); }
+    .score-3 { background: var(--accent-orange); }
+    .score-2 { background: var(--accent-orange); }
+    .score-1 { background: var(--accent-red); }
+
+    .score-value {
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    /* Pros Cons Grid */
+    .pros-cons-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+
+    @media (max-width: 900px) {
+      .pros-cons-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .pros-section, .cons-section {
+      padding: 20px;
+      border-radius: 8px;
+    }
+
+    .pros-section {
+      background: rgba(63, 185, 80, 0.1);
+      border: 1px solid rgba(63, 185, 80, 0.3);
+    }
+
+    .cons-section {
+      background: rgba(248, 81, 73, 0.1);
+      border: 1px solid rgba(248, 81, 73, 0.3);
+    }
+
+    .pros-section h3 { color: var(--accent-green); }
+    .cons-section h3 { color: var(--accent-red); }
+
+    .pros-cons-item {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .pros-cons-item:last-child {
+      border-bottom: none;
+    }
+
+    .pros-cons-item h4 {
+      font-size: 14px;
+      margin-bottom: 6px;
+    }
+
+    .pros-cons-item p {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    .pros-cons-item .files {
+      font-size: 11px;
+      color: var(--accent-purple);
+    }
+
+    .suggestion {
+      margin-top: 8px;
+      padding: 8px 12px;
+      background: rgba(163, 113, 247, 0.1);
+      border-radius: 4px;
+      font-size: 12px;
+      color: var(--accent-purple);
+    }
+
+    /* Highlights */
+    .highlights-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+      gap: 16px;
+    }
+
+    .highlight-card {
+      background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--bg-tertiary) 100%);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 24px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .highlight-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--accent-blue), var(--accent-purple), var(--accent-cyan));
+    }
+
+    .highlight-card h4 {
+      font-size: 16px;
+      margin-bottom: 10px;
+      color: var(--accent-cyan);
+    }
+
+    .highlight-card p {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+
+    .highlight-file {
+      font-size: 12px;
+      color: var(--accent-orange);
+    }
+
+    /* Pattern Cards */
+    .pattern-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 12px;
+    }
+
+    .pattern-card {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 16px;
+    }
+
+    .pattern-name {
+      font-weight: 600;
+      color: var(--accent-purple);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pattern-location {
+      font-size: 12px;
+      color: var(--accent-orange);
+      margin-bottom: 8px;
+    }
+
+    .pattern-purpose {
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+
+    .pattern-evidence {
+      font-size: 12px;
+      color: var(--text-secondary);
+      padding: 8px 12px;
+      background: var(--bg-secondary);
+      border-radius: 4px;
+      border-left: 3px solid var(--accent-blue);
+    }
+
+    /* Module Cards */
+    .module-card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .module-header {
+      padding: 16px 20px;
+      background: var(--bg-tertiary);
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .module-name {
+      font-weight: 600;
+      font-size: 16px;
+      margin-bottom: 4px;
+    }
+
+    .module-path {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .module-body {
+      padding: 16px 20px;
+    }
+
+    .module-purpose {
+      margin-bottom: 12px;
+    }
+
+    .module-files {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .file-tag {
+      padding: 3px 8px;
+      background: var(--bg-tertiary);
+      border-radius: 4px;
+      font-size: 11px;
+      color: var(--accent-cyan);
+    }
+
+    /* Print Styles */
+    @media print {
+      .nav { position: relative; }
+      .collapsible-content { max-height: none !important; }
+      .mermaid-container { break-inside: avoid; }
+    }
+
+    /* Animations */
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .section {
+      animation: fadeIn 0.3s ease-out;
+    }
+  </style>
+</head>
+<body>
+  <!-- Navigation -->
+  <nav class="nav">
+    <div class="nav-logo">TencentDB Agent Memory</div>
+    <div class="nav-links">
+      <a href="#overview">Overview</a>
+      <a href="#structure">Structure</a>
+      <a href="#tech-stack">Tech Stack</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#modules">Modules</a>
+      <a href="#patterns">Patterns</a>
+      <a href="#code">Code</a>
+      <a href="#evaluation">Evaluation</a>
+      <a href="#highlights">Highlights</a>
+    </div>
+  </nav>
+
+  <div class="container">
+    <!-- Header -->
+    <header class="header" id="overview">
+      <h1>
+        🧠 TencentDB Agent Memory
+        <span class="badge badge-green">v0.3.4</span>
+      </h1>
+      <a href="https://github.com/Tencent/TencentDB-Agent-Memory.git" class="repo-link" target="_blank">
+        🔗 github.com/Tencent/TencentDB-Agent-Memory
+      </a>
+      <div class="header-meta">
+        <span class="badge badge-blue">main</span>
+        <span class="badge badge-cyan">5736acc</span>
+        <span class="badge badge-purple">TypeScript</span>
+        <span class="badge badge-orange">Node.js ≥22.16</span>
+        <span class="badge">📦 142 files</span>
+        <span class="badge">📁 7 modules</span>
+        <span class="badge">🕐 2025-05-17</span>
+      </div>
+      <p style="margin-top: 16px; color: var(--text-secondary); max-width: 800px;">
+        Four-layer local memory system plugin for OpenClaw — auto-captures, structures, and profiles conversational knowledge using local LLM + SQLite vector search (L0→L1→L2→L3 pipeline).
+      </p>
+    </header>
+
+    <!-- Directory Structure -->
+    <section class="section" id="structure">
+      <h2 class="section-title">📂 Directory Structure</h2>
+      <div class="card">
+        <div class="tree">
+          <div class="tree-item tree-folder">📁 TencentDB-Agent-Memory/</div>
+          <div class="tree-item tree-folder" style="padding-left: 20px;">📁 .github/ (workflows, issue templates)</div>
+          <div class="tree-item tree-folder" style="padding-left: 20px;">📁 assets/images/ (logos, flowcharts)</div>
+          <div class="tree-item tree-folder" style="padding-left: 20px;">📁 docker/opensource/ (Hermes Dockerfile)</div>
+          <div class="tree-item tree-folder" style="padding-left: 20px;">📁 hermes-plugin/memory/memory_tencentdb/ (Python adapter)</div>
+          <div class="tree-item tree-folder" style="padding-left: 20px;">📁 scripts/ (install, diagnostic, bugfix)</div>
+          <div class="tree-item tree-folder" style="padding-left: 20px;">📁 src/</div>
+          <div class="tree-item tree-folder" style="padding-left: 40px;">📁 adapters/ (openclaw, standalone)</div>
+          <div class="tree-item tree-folder" style="padding-left: 40px;">📁 cli/ (commands)</div>
+          <div class="tree-item tree-folder" style="padding-left: 40px;">📁 core/ (hooks, store, persona, scene, record, tools)</div>
+          <div class="tree-item tree-folder" style="padding-left: 40px;">📁 gateway/ (HTTP server)</div>
+          <div class="tree-item tree-folder" style="padding-left: 40px;">📁 offload/ (context compression, L1-L4)</div>
+          <div class="tree-item tree-folder" style="padding-left: 40px;">📁 utils/ (pipeline-manager, timers)</div>
+          <div class="tree-item tree-ts" style="padding-left: 20px;">📄 index.ts (837 lines)</div>
+          <div class="tree-item tree-ts" style="padding-left: 20px;">📄 src/config.ts (638 lines)</div>
+          <div class="tree-item tree-ts" style="padding-left: 20px;">📄 src/core/tdai-core.ts (535 lines)</div>
+          <div class="tree-item tree-ts" style="padding-left: 20px;">📄 src/offload/index.ts (1980 lines)</div>
+          <div class="tree-item tree-json" style="padding-left: 20px;">📄 package.json</div>
+          <div class="tree-item tree-json" style="padding-left: 20px;">📄 openclaw.plugin.json</div>
+          <div class="tree-item tree-md" style="padding-left: 20px;">📄 README.md, README_CN.md</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tech Stack -->
+    <section class="section" id="tech-stack">
+      <h2 class="section-title">⚙️ Tech Stack & Dependencies</h2>
+
+      <div class="card">
+        <h3 style="margin-bottom: 16px; color: var(--accent-blue);">Core Dependencies</h3>
+        <div class="dep-grid">
+          <div class="dep-item">
+            <span class="dep-name">ai</span>
+            <span class="dep-version">^6.0.164</span>
+          </div>
+          <div class="dep-item">
+            <span class="dep-name">@ai-sdk/openai</span>
+            <span class="dep-version">^3.0.53</span>
+          </div>
+          <div class="dep-item">
+            <span class="dep-name">js-tiktoken</span>
+            <span class="dep-version">^1.0.18</span>
+          </div>
+          <div class="dep-item">
+            <span class="dep-name">sqlite-vec</span>
+            <span class="dep-version">0.1.7-alpha.2</span>
+          </div>
+          <div class="dep-item">
+            <span class="dep-name">@node-rs/jieba</span>
+            <span class="dep-version">^2.0.1</span>
+          </div>
+          <div class="dep-item">
+            <span class="dep-name">@tencentdb-agent-memory/tcvdb-text</span>
+            <span class="dep-version">^0.1.1</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom: 16px; color: var(--accent-green);">Build & Test</h3>
+        <div class="dep-grid">
+          <div class="dep-item">
+            <span class="dep-name">tsdown</span>
+            <span class="dep-version">^0.21.10</span>
+          </div>
+          <div class="dep-item">
+            <span class="dep-name">typescript</span>
+            <span class="dep-version">^6.0.2</span>
+          </div>
+          <div class="dep-item">
+            <span class="dep-name">vitest</span>
+            <span class="dep-version">^4.1.2</span>
+          </div>
+          <div class="dep-item">
+            <span class="dep-name">@vitest/coverage-v8</span>
+            <span class="dep-version">^4.1.2</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom: 16px; color: var(--accent-orange);">Peer Dependencies</h3>
+        <div class="dep-grid">
+          <div class="dep-item">
+            <span class="dep-name">openclaw</span>
+            <span class="dep-version">≥2026.3.7</span>
+          </div>
+          <div class="dep-item">
+            <span class="dep-name">node-llama-cpp</span>
+            <span class="dep-version">^3.16.2 (optional)</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture Diagram -->
+    <section class="section" id="architecture">
+      <h2 class="section-title">🏗️ Architecture Overview</h2>
+
+      <div class="mermaid-container">
+        <h4 style="margin-bottom: 12px; color: var(--accent-cyan);">System Architecture</h4>
+        <pre class="mermaid">
+graph TB
+    subgraph "Host Layer"
+        OC[OpenClaw Plugin API]
+        HG[Hermes Gateway]
+    end
+
+    subgraph "Adapter Layer"
+        OHA[OpenClawHostAdapter]
+        SHA[StandaloneHostAdapter]
+    end
+
+    subgraph "Core Layer"
+        TC[TdaiCore Facade]
+        PM[MemoryPipelineManager]
+    end
+
+    subgraph "Memory Layers"
+        L0[L0: Conversations]
+        L1[L1: Atomic Facts]
+        L2[L2: Scene Blocks]
+        L3[L3: User Persona]
+    end
+
+    subgraph "Storage Layer"
+        VS[VectorStore Interface]
+        SQL[SQLite + sqlite-vec]
+        TCV[Tencent Cloud VDB]
+    end
+
+    subgraph "Offload Subsystem"
+        OSM[OffloadStateManager]
+        OCE[OffloadContextEngine]
+        MMD[Mermaid Canvas]
+    end
+
+    OC --> OHA
+    HG --> SHA
+    OHA --> TC
+    SHA --> TC
+    TC --> PM
+    PM --> L0
+    PM --> L1
+    PM --> L2
+    PM --> L3
+    TC --> VS
+    VS --> SQL
+    VS --> TCV
+    TC --> OSM
+    OSM --> OCE
+    OCE --> MMD
+
+    style TC fill:#58a6ff,stroke:#58a6ff,color:#0d1117
+    style PM fill:#a371f7,stroke:#a371f7,color:#0d1117
+    style VS fill:#3fb950,stroke:#3fb950,color:#0d1117
+        </pre>
+      </div>
+
+      <div class="mermaid-container">
+        <h4 style="margin-bottom: 12px; color: var(--accent-cyan);">Data Flow: Memory Capture & Recall</h4>
+        <pre class="mermaid">
+sequenceDiagram
+    participant U as User
+    participant O as OpenClaw
+    participant P as Plugin Entry
+    participant T as TdaiCore
+    participant PM as PipelineManager
+    participant V as VectorStore
+    participant L as L0/L1/L2/L3
+
+    Note over U,L: Memory Capture Flow
+    U->>O: Send Message
+    O->>P: agent_end event
+    P->>T: handleTurnCommitted()
+    T->>V: upsertL0 (metadata)
+    T->>PM: notifyConversation()
+    PM->>PM: Check threshold
+    PM->>L: Trigger L1 Extraction
+    L->>L: L1 → L2 Scene → L3 Persona
+
+    Note over U,L: Memory Recall Flow
+    U->>O: New Query
+    O->>P: before_prompt_build
+    P->>T: handleBeforeRecall()
+    T->>V: searchL1Hybrid()
+    V-->>T: Relevant Memories
+    T->>T: Load Persona (L3)
+    T->>T: Load Scene Nav (L2)
+    T-->>P: RecallResult
+    P-->>O: Inject Context
+        </pre>
+      </div>
+
+      <div class="mermaid-container">
+        <h4 style="margin-bottom: 12px; color: var(--accent-cyan);">Four-Layer Memory Pipeline</h4>
+        <pre class="mermaid">
+graph LR
+    subgraph "L0: Raw Conversations"
+        L0A[JSONL Files]
+        L0B[Vector Index]
+    end
+
+    subgraph "L1: Atomic Facts"
+        L1A[Structured Memories]
+        L1B[Type/Priority/Scene]
+    end
+
+    subgraph "L2: Scene Blocks"
+        L2A[Thematic Groups]
+        L2B[Markdown Files]
+    end
+
+    subgraph "L3: User Persona"
+        L3A[Preferences]
+        L3B[Behavior Patterns]
+    end
+
+    L0A --> L1A
+    L0B --> L1A
+    L1A --> L1B
+    L1B --> L2A
+    L2A --> L2B
+    L2B --> L3A
+    L3A --> L3B
+
+    style L0A fill:#d29922,stroke:#d29922,color:#0d1117
+    style L1A fill:#58a6ff,stroke:#58a6ff,color:#0d1117
+    style L2A fill:#a371f7,stroke:#a371f7,color:#0d1117
+    style L3A fill:#3fb950,stroke:#3fb950,color:#0d1117
+        </pre>
+      </div>
+    </section>
+
+    <!-- Modules -->
+    <section class="section" id="modules">
+      <h2 class="section-title">📦 Modules Deep Dive</h2>
+
+      <div class="collapsible open">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <span style="color: var(--accent-blue);">🔵</span>
+            <strong>core</strong>
+            <span class="badge">7 submodules</span>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <p style="margin-bottom: 12px;">Core memory system implementation (L0-L3 layers, TdaiCore facade)</p>
+            <p><strong>Entry:</strong> <code>src/core/index.ts</code></p>
+            <p style="margin-top: 8px;"><strong>Submodules:</strong></p>
+            <ul style="margin-left: 20px; color: var(--text-secondary);">
+              <li><strong>store</strong> - Vector storage backends (SQLite, TCVDB)</li>
+              <li><strong>record</strong> - L1 memory extraction and recording</li>
+              <li><strong>persona</strong> - L3 persona generation</li>
+              <li><strong>scene</strong> - L2 scene extraction</li>
+              <li><strong>hooks</strong> - OpenClaw lifecycle hooks</li>
+              <li><strong>prompts</strong> - LLM prompt templates</li>
+              <li><strong>tools</strong> - Agent-callable memory search tools</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <span style="color: var(--accent-orange);">🟠</span>
+            <strong>adapters</strong>
+            <span class="badge">2 submodules</span>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <p style="margin-bottom: 12px;">Host environment adapters (OpenClaw, Standalone/Gateway)</p>
+            <p><strong>Entry:</strong> <code>src/adapters/index.ts</code></p>
+            <p style="margin-top: 8px;"><strong>Submodules:</strong></p>
+            <ul style="margin-left: 20px; color: var(--text-secondary);">
+              <li><strong>openclaw</strong> - OpenClaw plugin host adapter</li>
+              <li><strong>standalone</strong> - Gateway/Hermes standalone adapter</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <span style="color: var(--accent-purple);">🟣</span>
+            <strong>offload</strong>
+            <span class="badge">3 submodules</span>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <p style="margin-bottom: 12px;">Context compression system (L1-L4 short-term memory offload)</p>
+            <p><strong>Entry:</strong> <code>src/offload/index.ts</code></p>
+            <p style="margin-top: 8px;"><strong>Submodules:</strong></p>
+            <ul style="margin-left: 20px; color: var(--text-secondary);">
+              <li><strong>local-llm</strong> - Local LLM caller for offload processing</li>
+              <li><strong>hooks</strong> - Offload lifecycle hooks</li>
+              <li><strong>pipelines</strong> - L2 Mermaid generation pipeline</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <span style="color: var(--accent-green);">🟢</span>
+            <strong>gateway</strong>
+            <span class="badge">HTTP server</span>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <p style="margin-bottom: 12px;">HTTP Gateway server for Hermes integration</p>
+            <p><strong>Entry:</strong> <code>src/gateway/server.ts</code></p>
+            <p><strong>Key Files:</strong></p>
+            <div class="module-files" style="margin-top: 8px;">
+              <span class="file-tag">server.ts</span>
+              <span class="file-tag">config.ts</span>
+              <span class="file-tag">types.ts</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <span style="color: var(--accent-cyan);">🔵</span>
+            <strong>utils</strong>
+            <span class="badge">Shared utilities</span>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <p style="margin-bottom: 12px;">Shared utilities (pipeline manager, timers, cleanup)</p>
+            <p><strong>Key Files:</strong></p>
+            <div class="module-files" style="margin-top: 8px;">
+              <span class="file-tag">pipeline-manager.ts</span>
+              <span class="file-tag">pipeline-factory.ts</span>
+              <span class="file-tag">serial-queue.ts</span>
+              <span class="file-tag">managed-timer.ts</span>
+              <span class="file-tag">memory-cleaner.ts</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <span style="color: var(--accent-green);">🐍</span>
+            <strong>hermes-plugin</strong>
+            <span class="badge">Python</span>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <p style="margin-bottom: 12px;">Hermes Gateway Python plugin adapter</p>
+            <p><strong>Entry:</strong> <code>hermes-plugin/memory/memory_tencentdb/__init__.py</code></p>
+            <p><strong>Key Files:</strong></p>
+            <div class="module-files" style="margin-top: 8px;">
+              <span class="file-tag">client.py</span>
+              <span class="file-tag">supervisor.py</span>
+              <span class="file-tag">plugin.yaml</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Design Patterns -->
+    <section class="section" id="patterns">
+      <h2 class="section-title">🎯 Design Patterns Found</h2>
+
+      <div class="pattern-grid">
+        <div class="pattern-card">
+          <div class="pattern-name">🔌 Plugin Architecture</div>
+          <div class="pattern-location">📍 index.ts, src/adapters/</div>
+          <p class="pattern-purpose">Decouples the memory system from host frameworks (OpenClaw, Hermes) via adapter pattern</p>
+          <div class="pattern-evidence">
+            HostAdapter interface abstracts host-specific runtime context and LLM execution. OpenClawHostAdapter and StandaloneHostAdapter provide platform-specific implementations.
+          </div>
+        </div>
+
+        <div class="pattern-card">
+          <div class="pattern-name">🏠 Facade Pattern</div>
+          <div class="pattern-location">📍 src/core/tdai-core.ts</div>
+          <p class="pattern-purpose">Provides unified entry point for all memory operations</p>
+          <div class="pattern-evidence">
+            TdaiCore class exposes handleBeforeRecall(), handleTurnCommitted(), searchMemories() as cohesive API, hiding store management and pipeline complexity.
+          </div>
+        </div>
+
+        <div class="pattern-card">
+          <div class="pattern-name">🏭 Factory Pattern</div>
+          <div class="pattern-location">📍 src/core/store/factory.ts</div>
+          <p class="pattern-purpose">Creates appropriate storage backend and LLM runner instances based on configuration</p>
+          <div class="pattern-evidence">
+            createStoreBundle() returns different store implementations (SQLite vs TCVDB). LLMRunnerFactory creates runners with different configurations.
+          </div>
+        </div>
+
+        <div class="pattern-card">
+          <div class="pattern-name">🎲 Strategy Pattern</div>
+          <div class="pattern-location">📍 src/core/hooks/auto-recall.ts</div>
+          <p class="pattern-purpose">Enables pluggable search strategies (keyword, embedding, hybrid)</p>
+          <div class="pattern-evidence">
+            searchMemories() dispatches to searchByKeyword(), searchByEmbedding(), or searchHybrid() based on cfg.recall.strategy. Hybrid uses RRF fusion.
+          </div>
+        </div>
+
+        <div class="pattern-card">
+          <div class="pattern-name">🔄 Pipeline Pattern</div>
+          <div class="pattern-location">📍 src/utils/pipeline-manager.ts</div>
+          <p class="pattern-purpose">Orchestrates L0→L1→L2→L3 memory extraction stages with timing and concurrency control</p>
+          <div class="pattern-evidence">
+            MemoryPipelineManager manages serial queues for L1/L2/L3, uses ManagedTimer for idle/interval triggers, implements warm-up mode.
+          </div>
+        </div>
+
+        <div class="pattern-card">
+          <div class="pattern-name">👁️ Observer Pattern (Hook-based)</div>
+          <div class="pattern-location">📍 index.ts</div>
+          <p class="pattern-purpose">Reacts to OpenClaw lifecycle events for automatic memory capture/recall</p>
+          <div class="pattern-evidence">
+            Registers hooks via api.on() for before_prompt_build, agent_end, after_tool_call, gateway_stop. Each hook delegates to TdaiCore.
+          </div>
+        </div>
+
+        <div class="pattern-card">
+          <div class="pattern-name">💎 Singleton Pattern (Module-level)</div>
+          <div class="pattern-location">📍 src/offload/index.ts</div>
+          <p class="pattern-purpose">Manages shared state across multiple registerOffload() calls</p>
+          <div class="pattern-evidence">
+            _sharedEngine, _sharedSessions, _l2Running are module-level singletons persisting across OpenClaw's register() invocations.
+          </div>
+        </div>
+
+        <div class="pattern-card">
+          <div class="pattern-name">⚙️ Capability-based Design</div>
+          <div class="pattern-location">📍 src/core/store/types.ts</div>
+          <p class="pattern-purpose">Enables graceful degradation based on backend capabilities</p>
+          <div class="pattern-evidence">
+            StoreCapabilities interface exposes flags: vectorSearch, ftsSearch, nativeHybridSearch, sparseVectors. Callers check before using features.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Code Snippets -->
+    <section class="section" id="code">
+      <h2 class="section-title">💻 Key Code Snippets</h2>
+
+      <div class="collapsible open">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <strong>Host-neutral interface (HostAdapter)</strong>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <div class="code-block">
+              <div class="code-header">
+                <span class="code-file">src/core/types.ts</span>
+                <span class="code-lines">Lines 139-166</span>
+                <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code class="language-typescript">/**
+ * Host adapter — translates host-specific events, context, and capabilities
+ * into TDAI Core's unified interface.
+ */
+export interface HostAdapter {
+  /** Identifies the host type for conditional behavior */
+  readonly hostType: "openclaw" | "hermes" | "standalone";
+
+  /** Get the unified runtime context for the current session. */
+  getRuntimeContext(): RuntimeContext;
+
+  /** Get the logger instance provided by the host. */
+  getLogger(): Logger;
+
+  /** Get the LLM runner factory configured for this host. */
+  getLLMRunnerFactory(): LLMRunnerFactory;
+}</code></pre>
+            </div>
+            <div class="code-note">
+              💡 Clean abstraction that allows TdaiCore to work with OpenClaw, Hermes, or standalone Gateway. Enables testability and portability.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <strong>TdaiCore Facade Pattern</strong>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <div class="code-block">
+              <div class="code-header">
+                <span class="code-file">src/core/tdai-core.ts</span>
+                <span class="code-lines">Lines 75-134</span>
+                <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code class="language-typescript">export class TdaiCore {
+  private hostAdapter: HostAdapter;
+  private cfg: MemoryTdaiConfig;
+  private logger: Logger;
+  private dataDir: string;
+  private runnerFactory: LLMRunnerFactory;
+  // Lazy-initialized resources
+  private vectorStore?: IMemoryStore;
+  private embeddingService?: EmbeddingService;
+  private scheduler?: MemoryPipelineManager;
+  private schedulerStartPromise?: Promise&lt;void&gt;;
+  private readonly bgTasks = new Set&lt;Promise&lt;void&gt;&gt;();
+
+  constructor(opts: TdaiCoreOptions) {
+    this.hostAdapter = opts.hostAdapter;
+    this.cfg = opts.config;
+    this.logger = opts.hostAdapter.getLogger();
+    this.dataDir = opts.hostAdapter.getRuntimeContext().dataDir;
+    this.runnerFactory = opts.hostAdapter.getLLMRunnerFactory();
+  }
+}</code></pre>
+            </div>
+            <div class="code-note">
+              💡 Facade that hides complexity of store initialization, pipeline wiring, and background task management. Single entry point for all memory operations.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <strong>Hybrid Search with RRF Fusion</strong>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <div class="code-block">
+              <div class="code-header">
+                <span class="code-file">src/core/hooks/auto-recall.ts</span>
+                <span class="code-lines">Lines 512-646</span>
+                <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code class="language-typescript">async function searchHybrid(userText: string, ...): Promise&lt;SearchResult&gt; {
+  // Run keyword and embedding searches in parallel
+  const [keywordResult, embeddingResult] = await Promise.all([...]);
+
+  // RRF merge: k=60 is standard constant
+  const RRF_K = 60;
+  const mergedMap = new Map&lt;string, { rrfScore: number; formatable: FormatableMemory }&gt;();
+
+  for (let rank = 0; rank &lt; keywordResults.length; rank++) {
+    const rrfScore = 1 / (RRF_K + rank + 1);
+    // Merge scores for records appearing in both lists
+  }
+  // Sort by combined RRF score
+  const sorted = [...mergedMap.entries()].sort((a, b) =&gt; b[1].rrfScore - a[1].rrfScore);
+}</code></pre>
+            </div>
+            <div class="code-note">
+              💡 Elegant hybrid search combining FTS5 BM25 and vector similarity using Reciprocal Rank Fusion. Runs both strategies in parallel for performance.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <strong>Background Embedding for Non-blocking Capture</strong>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <div class="code-block">
+              <div class="code-header">
+                <span class="code-file">src/core/hooks/auto-capture.ts</span>
+                <span class="code-lines">Lines 246-296</span>
+                <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code class="language-typescript">// Path A (sqlite): fire-and-forget background embedding
+if (supportsBgEmbed && bgRecords.length > 0 && embeddingService) {
+  const bgPromise: Promise&lt;void&gt; = (async () =&gt; {
+    const embeddings = await bgEmbeddingService.embedBatch(texts);
+    for (let i = 0; i &lt; bgSnapshot.length; i++) {
+      await bgVectorStore.updateL0Embedding!(bgSnapshot[i].recordId, embeddings[i]);
+    }
+  })();
+
+  if (bgTaskRegistry) {
+    bgTaskRegistry.add(bgPromise);
+    void bgPromise.finally(() =&gt; bgTaskRegistry.delete(bgPromise));
+  }
+}</code></pre>
+            </div>
+            <div class="code-note">
+              💡 Brilliant performance optimization: writes metadata immediately, defers embedding to background task. Prevents blocking agent_end hook with 2-3s embedding calls.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <strong>SerialQueue for Pipeline Concurrency Control</strong>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <div class="code-block">
+              <div class="code-header">
+                <span class="code-file">src/utils/serial-queue.ts</span>
+                <span class="code-lines">Lines 22-70</span>
+                <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code class="language-typescript">export class SerialQueue {
+  private queue: QueueEntry[] = [];
+  private running = false;
+  private paused = false;
+
+  add&lt;T&gt;(task: Task&lt;T&gt;): Promise&lt;T&gt; {
+    return new Promise&lt;T&gt;((resolve, reject) =&gt; {
+      this.queue.push({ task, resolve, reject });
+      this.drain();
+    });
+  }
+
+  private drain(): void {
+    if (this.running || this.paused || this.queue.length === 0) return;
+    const entry = this.queue.shift()!;
+    this.running = true;
+    entry.task().then(entry.resolve).catch(entry.reject).finally(() =&gt; {
+      this.running = false;
+      if (this.queue.length === 0) {
+        // Notify idle waiters
+      } else {
+        this.drain();
+      }
+    });
+  }
+}</code></pre>
+            </div>
+            <div class="code-note">
+              💡 Zero-dependency implementation of serial task queue. Used for L1/L2/L3 pipeline stages to ensure sequential execution without external libraries.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header" onclick="toggleCollapsible(this)">
+          <span class="collapsible-title">
+            <strong>Capability-based Store Interface</strong>
+          </span>
+          <span class="collapsible-icon">▼</span>
+        </div>
+        <div class="collapsible-content">
+          <div class="collapsible-body">
+            <div class="code-block">
+              <div class="code-header">
+                <span class="code-file">src/core/store/types.ts</span>
+                <span class="code-lines">Lines 180-195, 239-260</span>
+                <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+              </div>
+              <pre><code class="language-typescript">export interface StoreCapabilities {
+  vectorSearch: boolean;
+  ftsSearch: boolean;
+  nativeHybridSearch: boolean;
+  sparseVectors: boolean;
+}
+
+export interface IMemoryStore {
+  readonly supportsDeferredEmbedding?: boolean;
+  init(providerInfo?: EmbeddingProviderInfo): MaybePromise&lt;StoreInitResult&gt;;
+  getCapabilities(): StoreCapabilities;
+  // L1 operations: upsertL1, deleteL1, searchL1Vector, searchL1Fts, searchL1Hybrid
+  // L0 operations: upsertL0, updateL0Embedding, searchL0Vector, searchL0Fts
+}</code></pre>
+            </div>
+            <div class="code-note">
+              💡 Well-designed abstraction allowing SQLite and Tencent Cloud VectorDB backends to coexist. Capability flags enable graceful degradation.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Design Evaluation Scorecard -->
+    <section class="section" id="evaluation">
+      <h2 class="section-title">📊 Design Evaluation Scorecard</h2>
+
+      <div class="scorecard">
+        <div class="score-item">
+          <div class="score-label">Separation of Concerns</div>
+          <div class="score-bar">
+            <div class="score-fill score-5" style="width: 90%"></div>
+          </div>
+          <div class="score-value">4.5 / 5</div>
+        </div>
+        <div class="score-item">
+          <div class="score-label">Abstraction Quality</div>
+          <div class="score-bar">
+            <div class="score-fill score-5" style="width: 95%"></div>
+          </div>
+          <div class="score-value">5 / 5</div>
+        </div>
+        <div class="score-item">
+          <div class="score-label">Scalability</div>
+          <div class="score-bar">
+            <div class="score-fill score-4" style="width: 80%"></div>
+          </div>
+          <div class="score-value">4 / 5</div>
+        </div>
+        <div class="score-item">
+          <div class="score-label">Testability</div>
+          <div class="score-bar">
+            <div class="score-fill score-4" style="width: 70%"></div>
+          </div>
+          <div class="score-value">3.5 / 5</div>
+        </div>
+        <div class="score-item">
+          <div class="score-label">Error Handling</div>
+          <div class="score-bar">
+            <div class="score-fill score-3" style="width: 60%"></div>
+          </div>
+          <div class="score-value">3 / 5</div>
+        </div>
+        <div class="score-item">
+          <div class="score-label">Configuration Management</div>
+          <div class="score-bar">
+            <div class="score-fill score-5" style="width: 95%"></div>
+          </div>
+          <div class="score-value">5 / 5</div>
+        </div>
+      </div>
+
+      <!-- Pros & Cons -->
+      <div style="margin-top: 32px;">
+        <h3 style="margin-bottom: 20px;">⚖️ Strengths & Improvement Areas</h3>
+        <div class="pros-cons-grid">
+          <div class="pros-section">
+            <h3>✅ Strengths</h3>
+
+            <div class="pros-cons-item">
+              <h4>Clean separation between host-neutral core and host-specific adapters</h4>
+              <p>TdaiCore depends only on HostAdapter interface. OpenClawHostAdapter and StandaloneHostAdapter encapsulate all host-specific code. Core can be tested independently.</p>
+              <div class="files">📁 src/core/tdai-core.ts, src/adapters/openclaw/host-adapter.ts</div>
+            </div>
+
+            <div class="pros-cons-item">
+              <h4>Graceful degradation with capability-based design</h4>
+              <p>StoreCapabilities flags allow callers to check backend features before use. EmbeddingService can be NoopEmbeddingService when provider=none. Search strategies fall back when resources unavailable.</p>
+              <div class="files">📁 src/core/store/types.ts, src/core/hooks/auto-recall.ts</div>
+            </div>
+
+            <div class="pros-cons-item">
+              <h4>Performance-optimized capture with background embedding</h4>
+              <p>SQLite stores support deferred embedding via updateL0Embedding(). Metadata written immediately, embedding computed in background task. bgTaskRegistry ensures cleanup on shutdown.</p>
+              <div class="files">📁 src/core/hooks/auto-capture.ts</div>
+            </div>
+
+            <div class="pros-cons-item">
+              <h4>Multi-strategy search with RRF fusion</h4>
+              <p>Supports keyword (FTS5 BM25), embedding (vector similarity), and hybrid (RRF merge). Runs in parallel for hybrid mode. Native hybrid short-circuit for TCVDB backend.</p>
+              <div class="files">📁 src/core/hooks/auto-recall.ts</div>
+            </div>
+
+            <div class="pros-cons-item">
+              <h4>Zero-dependency utility implementations</h4>
+              <p>SerialQueue, ManagedTimer implemented without external libraries. Reduces bundle size and dependency surface.</p>
+              <div class="files">📁 src/utils/serial-queue.ts, src/utils/managed-timer.ts</div>
+            </div>
+          </div>
+
+          <div class="cons-section">
+            <h3>⚠️ Improvement Areas</h3>
+
+            <div class="pros-cons-item">
+              <h4>Large index.ts file (837 lines) handling multiple responsibilities</h4>
+              <p>Entry point contains tool registration, hook registration, cache management, metric reporting, and lifecycle management.</p>
+              <div class="suggestion">💡 Extract tool registration to src/core/tools/registration.ts, hook registration to src/core/hooks/registration.ts. Keep index.ts as thin orchestration layer.</div>
+            </div>
+
+            <div class="pros-cons-item">
+              <h4>Offload module has extremely large index.ts (1980 lines)</h4>
+              <p>registerOffload() function spans ~1000 lines with L1/L1.5/L2/L4 logic, Context Engine class, and multiple helper functions.</p>
+              <div class="suggestion">💡 Split into separate modules: offload-pipeline.ts, context-engine.ts, offload-registration.ts.</div>
+            </div>
+
+            <div class="pros-cons-item">
+              <h4>Module-level mutable state in offload module</h4>
+              <p>_sharedEngine, _sharedSessions, _l2Running, _reclaimTimer are module-level singletons. Makes testing harder.</p>
+              <div class="suggestion">💡 Encapsulate shared state in OffloadCoordinator class that can be instantiated per-test. Use dependency injection pattern.</div>
+            </div>
+
+            <div class="pros-cons-item">
+              <h4>Inconsistent error handling patterns</h4>
+              <p>Some methods return false/undefined on error, others throw, others catch and log. No unified strategy.</p>
+              <div class="suggestion">💡 Define Result&lt;T, E&gt; type for recoverable errors. Use exceptions only for programming errors.</div>
+            </div>
+
+            <div class="pros-cons-item">
+              <h4>Limited test coverage indicators</h4>
+              <p>Test files exist but no coverage metrics visible. Complex offload logic has fewer test files.</p>
+              <div class="suggestion">💡 Add vitest coverage reporting. Prioritize tests for offload state transitions and error recovery paths.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Highlights -->
+    <section class="section" id="highlights">
+      <h2 class="section-title">⭐ Notable Design Highlights</h2>
+
+      <div class="highlights-grid">
+        <div class="highlight-card">
+          <h4>🧠 Four-Layer Memory Architecture</h4>
+          <p>Innovative L0→L1→L2→L3 pipeline: raw conversations → atomic facts → scene blocks → user persona. Each layer has different granularity and purpose, enabling both precise recall and holistic understanding.</p>
+          <div class="highlight-file">📁 src/utils/pipeline-manager.ts</div>
+        </div>
+
+        <div class="highlight-card">
+          <h4>📊 Symbolic Memory (Mermaid Canvas)</h4>
+          <p>Offload system encodes task state as Mermaid diagrams instead of verbose JSON. Agent reasons over compact symbols, drills down to raw logs via node_id. Reduces token usage by 61% in benchmarks.</p>
+          <div class="highlight-file">📁 src/offload/pipelines/l2-mermaid.ts</div>
+        </div>
+
+        <div class="highlight-card">
+          <h4>🔥 Warm-up Mode for Early Extraction</h4>
+          <p>New sessions use exponentially increasing L1 thresholds (1→2→4→8→N) to ensure early conversations are processed quickly while reducing frequency as session matures.</p>
+          <div class="highlight-file">📁 src/utils/pipeline-manager.ts</div>
+        </div>
+
+        <div class="highlight-card">
+          <h4>🗄️ Multi-backend Storage Abstraction</h4>
+          <p>Clean abstraction supporting both local SQLite (zero-config) and Tencent Cloud VectorDB (enterprise scale). Factory pattern with capability detection enables seamless switching.</p>
+          <div class="highlight-file">📁 src/core/store/factory.ts</div>
+        </div>
+
+        <div class="highlight-card">
+          <h4>⚡ Prompt Cache-Aware Context Splitting</h4>
+          <p>Recall intentionally splits injected context: stable persona/scene navigation goes to system prompt (cacheable), dynamic L1 memories go to user prompt (per-turn). Optimizes for Anthropic/OpenAI prompt caching.</p>
+          <div class="highlight-file">📁 src/core/hooks/auto-recall.ts</div>
+        </div>
+
+        <div class="highlight-card">
+          <h4>🛡️ Fire-and-forget with Graceful Shutdown</h4>
+          <p>Background tasks register in bgTaskRegistry. TdaiCore.destroy() awaits all pending tasks before closing stores. Prevents 'database is not open' errors from late arrivals.</p>
+          <div class="highlight-file">📁 src/core/tdai-core.ts</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer style="text-align: center; padding: 32px 0; color: var(--text-secondary); font-size: 12px; border-top: 1px solid var(--border-color); margin-top: 48px;">
+      <p>Generated by Project Analysis Workflow • 2025-05-17</p>
+      <p style="margin-top: 8px;">
+        <a href="https://github.com/Tencent/TencentDB-Agent-Memory" style="color: var(--accent-blue);">GitHub Repository</a>
+      </p>
+    </footer>
+  </div>
+
+  <script>
+    // Initialize Mermaid
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'dark',
+      themeVariables: {
+        darkMode: true,
+        background: '#161b22',
+        primaryColor: '#58a6ff',
+        primaryTextColor: '#e6edf3',
+        primaryBorderColor: '#30363d',
+        lineColor: '#8b949e',
+        secondaryColor: '#21262d',
+        tertiaryColor: '#30363d'
+      },
+      flowchart: {
+        curve: 'basis',
+        padding: 15
+      },
+      sequence: {
+        mirrorActors: false
+      }
+    });
+
+    // Collapsible toggle
+    function toggleCollapsible(header) {
+      const collapsible = header.parentElement;
+      collapsible.classList.toggle('open');
+    }
+
+    // Copy code to clipboard
+    function copyCode(button) {
+      const codeBlock = button.closest('.code-block');
+      const code = codeBlock.querySelector('code').textContent;
+      navigator.clipboard.writeText(code).then(() => {
+        button.textContent = 'Copied!';
+        setTimeout(() => {
+          button.textContent = 'Copy';
+        }, 2000);
+      });
+    }
+
+    // Smooth scroll for navigation
+    document.querySelectorAll('.nav-links a').forEach(link => {
+      link.addEventListener('click', function(e) {
+        e.preventDefault();
+        const target = document.querySelector(this.getAttribute('href'));
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+  </script>
+</body>
+</html>
